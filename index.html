@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Game Makan Coklat Sha! 🍫😋</title>
+  
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  
+  <style>
+    body { margin: 0; background: #2c1a1a; overflow: hidden; display: flex; justify-content: center; font-family: 'Comic Sans MS', cursive, sans-serif; }
+    
+    /* Canvas Kamera Utama */
+    #output_canvas {
+        position: fixed; top: 0; left: 0;
+        width: 100vw; height: 100vh;
+        object-fit: cover; /* Biar full screen di HP */
+        z-index: 1;
+    }
+
+    /* Overlay Teks Instruksi */
+    #ui {
+        position: fixed; top: 20px;
+        color: #ffcc00; font-size: 30px; font-weight: bold;
+        text-align: center; text-shadow: 3px 3px #000;
+        width: 100%; z-index: 10;
+    }
+
+    /* Kotak Skor */
+    #score-box {
+        position: fixed; top: 70px; right: 20px;
+        color: white; background: rgba(80,40,20,0.7);
+        padding: 10px 25px; border-radius: 30px;
+        font-size: 24px; font-weight: bold;
+        border: 2px solid #ffcc00;
+        z-index: 11;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="ui">BUKA MULUT BUAT MAKAN COKLAT! 👄🍫</div>
+  <div id="score-box">Skor: <span id="score">0</span></div>
+  <canvas id="output_canvas"></canvas>
+
+  <script>
+    const canvasElement = document.getElementById('output_canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    const scoreElement = document.getElementById('score');
+    let score = 0;
+
+    // List coklat yang sedang jatuh
+    let items = [];
+    const maxItems = 6; // Jumlah coklat maksimal di layar
+
+    // Fungsi buat bikin coklat baru
+    function createItem() {
+        return {
+            x: Math.random() * 80 + 10, // Posisi horizontal acak (10%-90%)
+            y: -10, // Mulai dari atas layar
+            speed: Math.random() * 2 + 1.5, // Kecepatan acak
+            emoji: "🍫",
+            rotation: Math.random() * 360, // Rotasi acak
+            rotationSpeed: Math.random() * 4 - 2 // Kecepatan putar acak
+        };
+    }
+
+    // FUNGSI UTAMA TRACKER & GAME LOOP
+    function onResults(results) {
+      canvasCtx.save();
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+      
+      // 1. Gambar Kamera Utama
+      canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+      if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+        const face = results.multiFaceLandmarks[0];
+        
+        // Titik Mulut Tengah (13 atas, 14 bawah)
+        const mouthTop = face[13];
+        const mouthBottom = face[14];
+        
+        // Konversi koordinat MediaPipe (0-1) ke Piksel (Canvas)
+        const mouthX = mouthTop.x * canvasElement.width;
+        const mouthY = ((mouthTop.y + mouthBottom.y) / 2) * canvasElement.height;
+        
+        // Deteksi seberapa lebar mulut terbuka
+        const mouthGap = Math.abs(mouthTop.y - mouthBottom.y);
+        const isOpen = mouthGap > 0.06; // Sensitifitas mulut terbuka (Gampang/Sulit)
+
+        // --- UPDATE DAN GAMBAR COKLAT ---
+        
+        // Tambah coklat baru kalau kurang
+        if (items.length < maxItems && Math.random() > 0.96) items.push(createItem());
+
+        items.forEach((item, index) => {
+            // Perbarui posisi dan rotasi
+            item.y += item.speed;
+            item.rotation += item.rotationSpeed;
+            
+            // Konversi posisi item (persen) ke Piksel
+            const itemX = (item.x / 100) * canvasElement.width;
+            const itemY = (item.y / 100) * canvasElement.height;
+
+            // Gambar Coklat (Pakai Emoji Batangan 🍫)
+            canvasCtx.save();
+            canvasCtx.translate(itemX, itemY);
+            canvasCtx.rotate(item/item.rotation * Math.PI / 180);
+            canvasCtx.font = "70px serif"; // Ukuran emoji
+            canvasCtx.fillStyle = "white";
+            canvasCtx.fillText(item.emoji, -35, 25);
+            canvasCtx.restore();
+
+            // --- DETEKSI MAKAN (COLLISION) ---
+            
+            // Jarak antara item dan pusat mulut
+            const dist = Math.sqrt(Math.pow(itemX - mouthX, 2) + Math.pow(itemY - mouthY, 2));
+            
+            // Kalau item dekat mulut DAN mulut Sha terbuka
+            if (dist < 90 && isOpen) {
+                items.splice(index, 1); // Hapus coklat
+                score++;
+                scoreElement.innerText = score;
+                
+                // Efek visual makan
+                canvasCtx.fillStyle = "#ffcc00"; // Kuning Emas
+                canvasCtx.font = "bold 50px sans-serif";
+                canvasCtx.fillText("NYAM! 🍫😋", mouthX - 100, mouthY - 60);
+            }
+
+            // Hapus kalau lewat bawah layar
+            if (item.y > 110) items.splice(index, 1);
+        });
+
+        // Gambar indikator mulut (kotak hijau) kalau terbuka
+        if (isOpen) {
+            canvasCtx.strokeStyle = "lime";
+            canvasCtx.lineWidth = 6;
+            canvasCtx.strokeRect(mouthX - 50, mouthY - 40, 100, 80);
+        }
+      }
+      canvasCtx.restore();
+    }
+
+    // INISIALISASI MEDIAPIPE FACE MESH (Google Library)
+    const faceMesh = new FaceMesh({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`});
+    faceMesh.setOptions({ maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: 0.5 });
+    faceMesh.onResults(onResults);
+
+    // INISIALISASI KAMERA & MULAI
+    const video = document.createElement('video');
+    const camera = new Camera(video, {
+        onFrame: async () => { 
+            canvasElement.width = video.videoWidth;
+            canvasElement.height = video.videoHeight;
+            await faceMesh.send({image: video}); 
+        }
+    });
+    camera.start();
+  </script>
+</body>
+</html>
